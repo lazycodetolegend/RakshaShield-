@@ -8,3 +8,10 @@ soundfile
 python-multipart
 librosa
 numpy
+httpx
+pillow
+pymongo
+dnspython
+zxing-cpp
+rapidocr
+onnxruntime

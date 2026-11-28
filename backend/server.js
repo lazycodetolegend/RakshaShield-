@@ -5,6 +5,7 @@ const mongoose = require('mongoose');
 const { initWorker, terminateWorker } = require('./utils/ocr');
 
 const app = express();
+app.set('trust proxy', 1);
 
 // Middleware
 const allowedOrigins = [

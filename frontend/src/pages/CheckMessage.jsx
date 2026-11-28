@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import client from '../api/client';
+import client, { extractApiError } from '../api/client';
 import RiskScoreCard from '../components/RiskScoreCard';
 import ReasonList from '../components/ReasonList';
 import UploadScreenshot from '../components/UploadScreenshot';
@@ -28,7 +28,7 @@ export default function CheckMessage() {
       const response = await client.post('/check-message', { text: text.trim() });
       setResult(response.data);
     } catch (err) {
-      setError(err.response?.data?.error || 'Verification dispatch failed. Ensure services are online.');
+      setError(extractApiError(err, 'Verification dispatch failed. Ensure services are online.'));
     } finally {
       setLoading(false);
     }
@@ -53,7 +53,7 @@ export default function CheckMessage() {
         setExtractedText(response.data.extractedText);
       }
     } catch (err) {
-      setError(err.response?.data?.error || 'OCR processing failed on attached image.');
+      setError(extractApiError(err, 'OCR processing failed on attached image.'));
     } finally {
       setOcrLoading(false);
     }

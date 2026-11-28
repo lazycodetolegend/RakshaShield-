@@ -1,5 +1,5 @@
 import { useState, useRef } from 'react';
-import client from '../api/client';
+import client, { extractApiError } from '../api/client';
 import RiskScoreCard from '../components/RiskScoreCard';
 import ReasonList from '../components/ReasonList';
 
@@ -48,12 +48,12 @@ export default function CheckVoice() {
 
       const response = await client.post('/check-voice', formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        timeout: 90000,
+        timeout: 120000,
       });
 
       setResult(response.data);
     } catch (err) {
-      setError(err.response?.data?.error || 'Acoustic voice analysis failed. Verify ML service is active.');
+      setError(extractApiError(err, 'Acoustic voice analysis failed. Verify ML service is active.'));
     } finally {
       setLoading(false);
     }

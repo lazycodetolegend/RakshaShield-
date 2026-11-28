@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { wakeUpBackend } from './api/client';
 import Navbar from './components/Navbar';
 import Home from './pages/Home';
 import CheckMessage from './pages/CheckMessage';
@@ -8,6 +10,10 @@ import CheckVoice from './pages/CheckVoice';
 import ReportScam from './pages/ReportScam';
 
 export default function App() {
+  useEffect(() => {
+    wakeUpBackend();
+  }, []);
+
   return (
     <BrowserRouter>
       <div className="min-h-screen bg-surface">

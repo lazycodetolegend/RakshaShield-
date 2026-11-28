@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import client from '../api/client';
+import client, { extractApiError } from '../api/client';
 import RiskScoreCard from '../components/RiskScoreCard';
 import ReasonList from '../components/ReasonList';
 import Disclaimer from '../components/Disclaimer';
@@ -23,13 +23,7 @@ export default function CheckLink() {
       const response = await client.post('/check-link', { url: url.trim() });
       setResult(response.data);
     } catch (err) {
-      if (err.response?.data?.error) {
-        setError(err.response.data.error);
-      } else if (err.code === 'ERR_NETWORK' || err.message === 'Network Error') {
-        setError('Unable to reach backend API. If deployed on Vercel, ensure VITE_API_BASE_URL is set to your backend URL.');
-      } else {
-        setError(err.message || 'Domain lookup query failed. Please verify the URL.');
-      }
+      setError(extractApiError(err, 'Domain lookup query failed. Please verify the URL.'));
     } finally {
       setLoading(false);
     }

@@ -1,6 +1,6 @@
 import { useState, useRef } from 'react';
 import { Link } from 'react-router-dom';
-import client from '../api/client';
+import client, { extractApiError } from '../api/client';
 import RiskScoreCard from '../components/RiskScoreCard';
 import ReasonList from '../components/ReasonList';
 import Disclaimer from '../components/Disclaimer';
@@ -36,7 +36,7 @@ export default function CheckUPI() {
       const response = await client.post('/check-upi', { value: value.trim() });
       setResult(response.data);
     } catch (err) {
-      setError(err.response?.data?.error || 'UPI check query failed. Verify backend service.');
+      setError(extractApiError(err, 'UPI check query failed. Verify backend service.'));
     } finally {
       setLoading(false);
     }
@@ -61,7 +61,7 @@ export default function CheckUPI() {
       setDecodedUpiId(response.data.decodedUpiId);
       setRawQrContent(response.data.rawQrContent);
     } catch (err) {
-      setError(err.response?.data?.error || 'QR code processing failed.');
+      setError(extractApiError(err, 'QR code processing failed.'));
     } finally {
       setLoading(false);
     }

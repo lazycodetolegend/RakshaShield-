@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import client from '../api/client';
+import client, { extractApiError } from '../api/client';
 import Disclaimer from '../components/Disclaimer';
 
 const typeOptions = [
@@ -44,7 +44,7 @@ export default function ReportScam() {
       setValue('');
       setReason('');
     } catch (err) {
-      setError(err.response?.data?.error || 'Failed to submit incident report. Please verify database connectivity.');
+      setError(extractApiError(err, 'Failed to submit incident report. Please verify database connectivity.'));
     } finally {
       setLoading(false);
     }
