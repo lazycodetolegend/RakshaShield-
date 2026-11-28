@@ -111,10 +111,27 @@ def extract_acoustic_features(audio_data: np.ndarray, sr: int = 16000) -> dict:
     }
 
 
+def _has_cached_hf_model() -> bool:
+    """Check if the pretrained wav2vec2 weights exist in local HuggingFace cache."""
+    if os.environ.get("DISABLE_NEURAL_AUDIO", "").lower() in ("1", "true", "yes"):
+        return False
+    hf_home = os.environ.get("HF_HOME") or os.path.join(os.path.expanduser("~"), ".cache", "huggingface")
+    hub_dir = os.environ.get("HF_HUB_CACHE") or os.path.join(hf_home, "hub")
+    model_dir = os.path.join(hub_dir, "models--garystafford--wav2vec2-deepfake-voice-detector", "snapshots")
+    try:
+        return os.path.isdir(model_dir) and any(os.scandir(model_dir))
+    except Exception:
+        return False
+
+
 def get_classifier():
-    """Attempt to load the audio classification pipeline with fast fallback."""
+    """Attempt to load the audio classification pipeline only if cached locally.
+    
+    Avoids importing heavy torch/transformers (~300MB+ RAM) on 512MB cloud instances
+    where local_files_only would fail anyway.
+    """
     global _classifier
-    if _classifier is None:
+    if _classifier is None and _has_cached_hf_model():
         try:
             from transformers import pipeline
             _classifier = pipeline(
@@ -136,7 +153,7 @@ def load_and_resample_audio(audio_bytes: bytes, filename: str = "audio.wav") -> 
         tmp_path = tmp_file.name
 
     try:
-        # Try soundfile
+        # Try soundfile first (fast, low memory, handles WAV/OGG/FLAC)
         try:
             import soundfile as sf
             data, samplerate = sf.read(tmp_path)
@@ -148,16 +165,11 @@ def load_and_resample_audio(audio_bytes: bytes, filename: str = "audio.wav") -> 
             data, samplerate = librosa.load(tmp_path, sr=16000, mono=True)
             return data.astype(np.float32), 16000
 
-        # Resample to 16kHz if needed
-        if samplerate != 16000:
-            try:
-                import librosa
-                data = librosa.resample(data, orig_sr=samplerate, target_sr=16000)
-            except Exception:
-                # Basic linear resampling fallback
-                target_len = int(len(data) * (16000 / samplerate))
-                indices = np.linspace(0, len(data) - 1, target_len)
-                data = np.interp(indices, np.arange(len(data)), data).astype(np.float32)
+        # Lightweight numpy resampling to 16kHz (avoids importing heavy librosa/numba for WAV/OGG)
+        if samplerate != 16000 and len(data) > 0:
+            target_len = max(1, int(len(data) * (16000 / samplerate)))
+            indices = np.linspace(0, len(data) - 1, target_len)
+            data = np.interp(indices, np.arange(len(data)), data).astype(np.float32)
             samplerate = 16000
 
         return data, samplerate

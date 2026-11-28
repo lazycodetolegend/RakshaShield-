@@ -84,14 +84,27 @@ def get_client_ip(request: Request) -> str:
 
 
 def get_ocr_engine():
-    """Lazy-load RapidOCR once on first OCR request to keep cold-start RAM low."""
+    """Lazy-load lightweight PP-OCRv4 mobile RapidOCR once with 1-thread cap for 512MB hosts."""
     global _ocr_engine
     if _ocr_engine is None:
         with _ocr_lock:
             if _ocr_engine is None:
-                from rapidocr import RapidOCR
+                os.environ.setdefault("OMP_NUM_THREADS", "1")
+                os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
+                from rapidocr import ModelType, OCRVersion, RapidOCR
 
-                _ocr_engine = RapidOCR()
+                _ocr_engine = RapidOCR(
+                    params={
+                        "Global.use_cls": False,
+                        "Global.max_side_len": 1200,
+                        "Det.ocr_version": OCRVersion.PPOCRV4,
+                        "Det.model_type": ModelType.MOBILE,
+                        "Rec.ocr_version": OCRVersion.PPOCRV4,
+                        "Rec.model_type": ModelType.MOBILE,
+                        "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+                    }
+                )
     return _ocr_engine
 
 
@@ -138,6 +151,8 @@ async def api_check_message_ocr(image: Optional[UploadFile] = File(None)):
 
     try:
         pil_img = Image.open(io.BytesIO(content)).convert("RGB")
+        if max(pil_img.size) > 1280:
+            pil_img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
     except Exception:
         return JSONResponse(
             status_code=400,
@@ -427,6 +442,8 @@ async def api_check_upi_qr(image: Optional[UploadFile] = File(None)):
 
     try:
         pil_img = Image.open(io.BytesIO(content)).convert("RGB")
+        if max(pil_img.size) > 1280:
+            pil_img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
     except Exception:
         return JSONResponse(
             status_code=400,
