@@ -2,6 +2,9 @@ import hashlib
 import io
 import os
 import re
+import shutil
+import subprocess
+import tempfile
 import threading
 import time
 from datetime import datetime, timezone
@@ -83,29 +86,59 @@ def get_client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def get_ocr_engine():
-    """Lazy-load lightweight PP-OCRv4 mobile RapidOCR once with 1-thread cap for 512MB hosts."""
-    global _ocr_engine
-    if _ocr_engine is None:
-        with _ocr_lock:
-            if _ocr_engine is None:
-                os.environ.setdefault("OMP_NUM_THREADS", "1")
-                os.environ.setdefault("OMP_WAIT_POLICY", "PASSIVE")
-                from rapidocr import ModelType, OCRVersion, RapidOCR
+async def extract_text_from_image_bytes(content: bytes, filename: str = "image.png") -> tuple[str, float]:
+    """Zero-bloat OCR helper that fits comfortably inside Render's 512MB RAM limit.
 
-                _ocr_engine = RapidOCR(
-                    params={
-                        "Global.use_cls": False,
-                        "Global.max_side_len": 1200,
-                        "Det.ocr_version": OCRVersion.PPOCRV4,
-                        "Det.model_type": ModelType.MOBILE,
-                        "Rec.ocr_version": OCRVersion.PPOCRV4,
-                        "Rec.model_type": ModelType.MOBILE,
-                        "EngineConfig.onnxruntime.intra_op_num_threads": 1,
-                        "EngineConfig.onnxruntime.inter_op_num_threads": 1,
-                    }
-                )
-    return _ocr_engine
+    Uses local tesseract CLI if installed on PATH, otherwise falls back to
+    lightweight HTTPS OCR API so no heavy ONNX/OpenCV models consume server RAM.
+    """
+    tesseract_bin = shutil.which("tesseract")
+    if tesseract_bin:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+            tmp_path = tmp.name
+        try:
+            pil_img = Image.open(io.BytesIO(content)).convert("RGB")
+            if max(pil_img.size) > 1280:
+                pil_img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+            pil_img.save(tmp_path, format="PNG")
+            proc = subprocess.run(
+                [tesseract_bin, tmp_path, "stdout", "-l", "eng"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                return proc.stdout.strip(), 85.0
+        finally:
+            if os.path.exists(tmp_path):
+                try:
+                    os.remove(tmp_path)
+                except Exception:
+                    pass
+
+    # Lightweight HTTP OCR fallback (0 MB server RAM overhead)
+    pil_img = Image.open(io.BytesIO(content)).convert("RGB")
+    if max(pil_img.size) > 1280:
+        pil_img.thumbnail((1280, 1280), Image.Resampling.LANCZOS)
+    png_buf = io.BytesIO()
+    pil_img.save(png_buf, format="PNG")
+    png_bytes = png_buf.getvalue()
+
+    api_key = os.environ.get("OCR_SPACE_API_KEY", "helloworld")
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        resp = await client.post(
+            "https://api.ocr.space/parse/image",
+            data={"apikey": api_key, "language": "eng", "OCREngine": "2"},
+            files={"file": (filename or "screenshot.png", png_bytes, "image/png")},
+        )
+        if resp.status_code == 200:
+            data = resp.json()
+            parsed = data.get("ParsedResults") or []
+            if parsed:
+                txt = (parsed[0].get("ParsedText") or "").strip()
+                if txt:
+                    return txt, 85.0
+    return "", 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -160,12 +193,9 @@ async def api_check_message_ocr(image: Optional[UploadFile] = File(None)):
         )
 
     try:
-        ocr = get_ocr_engine()
-        ocr_out = ocr(pil_img)
-        txts = getattr(ocr_out, "txts", None) or ()
-        scores = getattr(ocr_out, "scores", None) or ()
-        extracted_text = "\n".join(str(t) for t in txts if str(t).strip()).strip()
-        confidence = round((sum(scores) / len(scores)) * 100, 1) if scores else 0.0
+        extracted_text, confidence = await extract_text_from_image_bytes(
+            content, filename=image.filename or "screenshot.png"
+        )
     except Exception as exc:
         print(f"OCR processing error: {exc}")
         return JSONResponse(status_code=500, content={"error": "Failed to process image OCR"})

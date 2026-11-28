@@ -13,5 +13,3 @@ pillow
 pymongo
 dnspython
 zxing-cpp
-rapidocr
-onnxruntime

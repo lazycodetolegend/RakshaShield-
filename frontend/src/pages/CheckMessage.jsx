@@ -41,6 +41,29 @@ export default function CheckMessage() {
     setExtractedText(null);
 
     try {
+      // Run Tesseract OCR directly in the browser to avoid server memory spikes
+      let ocrText = '';
+      try {
+        const { createWorker } = await import('tesseract.js');
+        const worker = await createWorker('eng');
+        try {
+          const ocrResult = await worker.recognize(file);
+          ocrText = (ocrResult?.data?.text || '').trim();
+        } finally {
+          await worker.terminate();
+        }
+      } catch (clientOcrErr) {
+        console.warn('Client OCR fallback to server:', clientOcrErr?.message);
+      }
+
+      if (ocrText) {
+        setExtractedText(ocrText);
+        const response = await client.post('/check-message', { text: ocrText });
+        setResult(response.data);
+        return;
+      }
+
+      // Fallback to server-side OCR endpoint if client OCR yielded empty text or failed
       const formData = new FormData();
       formData.append('image', file);
 
